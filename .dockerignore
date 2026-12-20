@@ -1,0 +1,11 @@
+.git
+node_modules
+.next
+__pycache__
+.venv
+.pytest_cache
+.coverage
+playwright-report
+test-results
+*.sqlite3
+.env
