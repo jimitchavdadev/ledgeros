@@ -1,19 +1,11 @@
-# Project Status — LedgerOS
+# LedgerOS — Project Status
 
-**Current Phase**: Phase 10 — Final Verification & Git Delivery (Completed)  
-**Version**: 1.0.0  
-**Branch**: `main` (merged from `feat/ledgeros-core`)
+**Branch:** `audit/remediation`  
+**Status:** Remediated & Verified (Grade B+ / Demonstration Ready)
 
-## Completed Work
-
-- Django 5.1 + DRF backend with PostgreSQL 16 schema, migrations, and check constraints.
-- JWT authentication, multi-role RBAC (`ADMIN`, `ACCOUNTANT`, `BOOKKEEPER`, `AUDITOR`), and immutable `AuditEvent` logging.
-- Double-entry ledger engine with atomic posting, linked reversals, and formal period close locking.
-- Pandas bank statement CSV ingestion with SHA-256 deduplication and Celery + Redis auto-matching.
-- Live Trial Balance (with CSV export), Income Statement, and Balance Sheet engine.
-- Next.js 15 + React 19 + Tailwind CSS v4 frontend covering all workflows with responsive layout and accessible forms.
-- Full test suite verified: 11/11 pytest tests against PostgreSQL 16 (91% coverage), `tsc --noEmit`, `next build`, and 2/2 Playwright E2E browser tests.
-
-## Pending Work / Blockers
-
-- None for v1.0 deliverable.
+## Verified Capabilities
+- **Double-Entry General Ledger**: Balanced `DRAFT`/`POSTED`/`REVERSED` journal workflow, `PATCH` partial draft edits, atomic `select_for_update()` entry numbering, and atomic un-reconciliation on reversal.
+- **Chart of Accounts & Fiscal Periods**: Organization-scoped `Account.parent` FK validation, account immutability after activity, non-overlapping `FiscalPeriod` date validation, and multi-period `CLOSED` lock enforcement.
+- **Bank CSV Reconciliation**: Multipart file & text CSV import with SHA-256 deduplication, `is_finite`/non-zero amount validation, same-account adjustment guard, and `404` handling.
+- **Statements & Audit Trail**: Exact `Decimal` financial statements, CSV formula-injection neutralization, `is_cash_account` cash KPI, and append-only `AuditEvent` immutability.
+- **RBAC & Rate Limiting**: 4 roles (`ADMIN`, `ACCOUNTANT`, `BOOKKEEPER`, `AUDITOR`), `anon_auth` DRF throttling, `401` JWT refresh retry, and `/team` admin route guard.

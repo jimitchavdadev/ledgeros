@@ -6,7 +6,8 @@ from apps.ledger.statement_views import (
     IncomeStatementView,
     TrialBalanceView,
 )
-from apps.ledger.views import AccountViewSet, FiscalPeriodViewSet, JournalEntryViewSet
+from apps.ledger.journal_views import JournalEntryViewSet
+from apps.ledger.views import AccountViewSet, FiscalPeriodViewSet
 
 router = DefaultRouter()
 router.register("accounts", AccountViewSet, basename="ledger-account")

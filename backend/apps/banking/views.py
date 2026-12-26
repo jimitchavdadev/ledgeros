@@ -125,6 +125,8 @@ class ConfirmReconciliationView(APIView):
                 note=request.data.get("note", ""),
             )
             return Response(ReconciliationMatchSerializer(match).data, status=status.HTTP_201_CREATED)
+        except (BankTransaction.DoesNotExist, JournalLine.DoesNotExist):
+            return Response({"detail": "Bank transaction or journal line not found."}, status=status.HTTP_404_NOT_FOUND)
         except DjangoValidationError as exc:
             return Response({"detail": exc.messages[0]}, status=status.HTTP_409_CONFLICT)
 
@@ -145,5 +147,7 @@ class AdjustAndMatchView(APIView):
                 description=request.data.get("description"),
             )
             return Response(ReconciliationMatchSerializer(match).data, status=status.HTTP_201_CREATED)
+        except (BankTransaction.DoesNotExist, Account.DoesNotExist):
+            return Response({"detail": "Bank transaction or counter account not found."}, status=status.HTTP_404_NOT_FOUND)
         except DjangoValidationError as exc:
             return Response({"detail": exc.messages[0]}, status=status.HTTP_409_CONFLICT)

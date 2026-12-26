@@ -1,6 +1,7 @@
 import hashlib
 from decimal import Decimal
 import io
+import math
 import pandas as pd
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -45,17 +46,16 @@ def ingest_bank_csv(
     df["parsed_amount"] = pd.to_numeric(df["amount"], errors="coerce")
     if df["parsed_date"].isna().any() or df["parsed_amount"].isna().any():
         raise ValidationError("CSV contains invalid date or numeric amount values.")
+    for val in df["parsed_amount"]:
+        fval = float(val)
+        if not math.isfinite(fval) or round(fval, 2) == 0:
+            raise ValidationError("CSV contains non-finite or zero-amount rows.")
 
     if "reference" not in df.columns:
         df["reference"] = ""
     df["reference"] = df["reference"].fillna("").astype(str)
     df["description"] = df["description"].fillna("").astype(str).str.strip()
 
-    existing_fps = set(
-        BankTransaction.objects.filter(organization=organization).values_list(
-            "fingerprint", flat=True
-        )
-    )
     batch = BankImportBatch.objects.create(
         organization=organization,
         cash_account=cash_account,
@@ -63,8 +63,8 @@ def ingest_bank_csv(
         uploaded_by=actor,
     )
 
-    to_create = []
-    skipped = 0
+    candidate_rows = []
+    candidate_fps = []
     seen_in_file: dict[str, int] = {}
     for _, row in df.iterrows():
         tx_date_str = row["parsed_date"].isoformat()
@@ -73,6 +73,18 @@ def ingest_bank_csv(
         occ = seen_in_file.get(key, 0) + 1
         seen_in_file[key] = occ
         fp = _row_fingerprint(str(cash_account.id), tx_date_str, row["description"], str(amt), occ)
+        candidate_fps.append(fp)
+        candidate_rows.append((row, amt, fp))
+
+    existing_fps = set(
+        BankTransaction.objects.filter(
+            organization=organization, fingerprint__in=candidate_fps
+        ).values_list("fingerprint", flat=True)
+    )
+
+    to_create = []
+    skipped = 0
+    for row, amt, fp in candidate_rows:
         if fp in existing_fps:
             skipped += 1
             continue

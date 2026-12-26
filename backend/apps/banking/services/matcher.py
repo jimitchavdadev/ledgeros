@@ -146,6 +146,10 @@ def create_adjustment_and_match(
     if tx.status == TxMatchStatus.MATCHED:
         raise ValidationError("Bank transaction is already matched.")
     counter_account = Account.objects.get(id=counter_account_id, organization=organization)
+    if counter_account.id == tx.cash_account_id:
+        raise ValidationError("Counter account cannot be the same as the bank transaction cash account.")
+    if not counter_account.is_active:
+        raise ValidationError("Counter account must be active.")
 
     abs_amt = abs(tx.amount)
     if tx.amount > Decimal("0.00"):
