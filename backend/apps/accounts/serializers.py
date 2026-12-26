@@ -52,6 +52,15 @@ class RegisterOrgSerializer(serializers.Serializer):
             raise serializers.ValidationError("An account with this email already exists.")
         return normalized
 
+    def validate_base_currency(self, value: str) -> str:
+        code = value.strip().upper()
+        allowed = {"USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "INR", "SGD", "NZD", "MXN", "BRL"}
+        if code not in allowed:
+            raise serializers.ValidationError(
+                f"Unsupported currency '{code}'. Choose one of: {', '.join(sorted(allowed))}."
+            )
+        return code
+
     def create_org_and_admin(self):
         data = self.validated_data
         base_slug = slugify(data["organization_name"])[:60] or "org"

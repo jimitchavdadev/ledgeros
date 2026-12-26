@@ -1,12 +1,11 @@
 import os
+import secrets
 from datetime import timedelta
 from pathlib import Path
 import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY", "dev-only-ledgeros-secret-key-minimum-32-bytes-long"
-)
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or secrets.token_urlsafe(48)
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
 ALLOWED_HOSTS = [
     h.strip()
@@ -86,6 +85,12 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
+    "DEFAULT_THROTTLE_CLASSES": (
+        "rest_framework.throttling.ScopedRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        "anon_auth": os.getenv("AUTH_THROTTLE_RATE", "15/minute"),
+    },
 }
 
 SIMPLE_JWT = {

@@ -24,26 +24,49 @@ export function clearTokens(): void {
   window.localStorage.removeItem("ledgeros_refresh");
 }
 
+async function tryRefreshToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const refresh = window.localStorage.getItem("ledgeros_refresh");
+  if (!refresh) return null;
+  const res = await fetch(`${API_BASE}/auth/refresh/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh }),
+  });
+  if (!res.ok) {
+    clearTokens();
+    return null;
+  }
+  const body = await res.json().catch(() => null);
+  if (body?.access) {
+    window.localStorage.setItem("ledgeros_access", body.access);
+    return body.access as string;
+  }
+  clearTokens();
+  return null;
+}
+
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  allowRetry = true
 ): Promise<T> {
   const token = getAccessToken();
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (res.status === 401 && allowRetry && !path.startsWith("/auth/")) {
+    const newAccess = await tryRefreshToken();
+    if (newAccess) return apiFetch<T>(path, options, false);
+  }
   if (res.status === 204) return undefined as T;
 
   const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("text/csv")) {
-    return (await res.text()) as T;
-  }
+  if (contentType.includes("text/csv") && res.ok) return (await res.text()) as T;
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

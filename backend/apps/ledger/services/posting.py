@@ -15,24 +15,32 @@ from apps.ledger.models import (
 
 
 def next_entry_number(organization, entry_date: date) -> str:
+    from apps.accounts.models import Organization
+
+    Organization.objects.select_for_update().filter(pk=organization.pk).first()
     prefix = f"JE-{entry_date.year}-"
-    existing = (
-        JournalEntry.objects.filter(organization=organization, entry_number__startswith=prefix)
-        .order_by("-entry_number")
-        .values_list("entry_number", flat=True)
-        .first()
-    )
-    seq = int(existing.split("-")[-1]) + 1 if existing else 1
-    return f"{prefix}{seq:04d}"
+    existing_nums = JournalEntry.objects.filter(
+        organization=organization, entry_number__startswith=prefix
+    ).values_list("entry_number", flat=True)
+    max_seq = 0
+    for num in existing_nums:
+        try:
+            max_seq = max(max_seq, int(num.split("-")[-1]))
+        except (ValueError, IndexError):
+            continue
+    return f"{prefix}{max_seq + 1:04d}"
 
 
 def check_period_open(organization, entry_date: date) -> FiscalPeriod | None:
-    period = FiscalPeriod.objects.filter(
-        organization=organization, start_date__lte=entry_date, end_date__gte=entry_date
-    ).first()
-    if period and period.status == PeriodStatus.CLOSED:
-        raise ValidationError(f"Cannot post or modify entries in closed fiscal period '{period.name}'.")
-    return period
+    periods = list(
+        FiscalPeriod.objects.filter(
+            organization=organization, start_date__lte=entry_date, end_date__gte=entry_date
+        )
+    )
+    for period in periods:
+        if period.status == PeriodStatus.CLOSED:
+            raise ValidationError(f"Cannot post or modify entries in closed fiscal period '{period.name}'.")
+    return periods[0] if periods else None
 
 
 def validate_lines_payload(organization, lines_data: list[dict]) -> tuple[Decimal, Decimal]:
@@ -126,53 +134,3 @@ def post_journal_entry(*, entry_id, organization, actor) -> JournalEntry:
         metadata={"entry_number": entry.entry_number, "amount": str(total_debit)},
     )
     return entry
-
-
-@transaction.atomic
-def reverse_journal_entry(
-    *, entry_id, organization, actor, reversal_date: date | None = None
-) -> JournalEntry:
-    original = JournalEntry.objects.select_for_update().get(id=entry_id, organization=organization)
-    if original.status != EntryStatus.POSTED:
-        raise ValidationError("Only POSTED journal entries can be reversed.")
-    if JournalEntry.objects.filter(reversal_of=original).exists():
-        raise ValidationError("This journal entry has already been reversed.")
-
-    target_date = reversal_date or timezone.now().date()
-    period = check_period_open(organization, target_date)
-    reversal = JournalEntry.objects.create(
-        organization=organization,
-        entry_number=next_entry_number(organization, target_date),
-        entry_date=target_date,
-        description=f"Reversal of {original.entry_number}: {original.description}"[:255],
-        reference=f"REV-{original.entry_number}",
-        status=EntryStatus.POSTED,
-        period=period,
-        created_by=actor,
-        posted_by=actor,
-        posted_at=timezone.now(),
-        reversal_of=original,
-    )
-    JournalLine.objects.bulk_create([
-        JournalLine(
-            journal_entry=reversal,
-            account=line.account,
-            debit=line.credit,
-            credit=line.debit,
-            memo=f"Reversal: {line.memo}"[:200],
-        )
-        for line in original.lines.all()
-    ])
-    original.status = EntryStatus.REVERSED
-    original.save(update_fields=["status"])
-
-    record_audit_event(
-        organization=organization,
-        actor=actor,
-        action="JOURNAL_REVERSED",
-        entity_type="JournalEntry",
-        entity_id=original.id,
-        summary=f"Reversed {original.entry_number} via {reversal.entry_number}",
-        metadata={"original": original.entry_number, "reversal": reversal.entry_number},
-    )
-    return reversal

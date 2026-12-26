@@ -50,6 +50,7 @@ export default function AccountsPage() {
       setCode("");
       setName("");
       setDescription("");
+      setIsCash(false);
       setShowForm(false);
       await load();
     } catch (err) {

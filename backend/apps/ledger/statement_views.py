@@ -1,6 +1,7 @@
 import csv
 from datetime import date
 from django.http import HttpResponse
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.accounts.permissions import HasOrganization
@@ -16,7 +17,16 @@ from apps.ledger.services.statements import (
 def _parse_date(raw: str | None) -> date | None:
     if not raw:
         return None
-    return date.fromisoformat(raw)
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise DRFValidationError(f"Invalid ISO date '{raw}'; expected YYYY-MM-DD.") from exc
+
+
+def _csv_safe(value: object) -> object:
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{value}"
+    return value
 
 
 class TrialBalanceView(APIView):
@@ -32,7 +42,7 @@ class TrialBalanceView(APIView):
             writer.writerow(["Code", "Account", "Type", "Debit", "Credit", "Net Balance"])
             for row in data["rows"]:
                 writer.writerow(
-                    [row["code"], row["name"], row["account_type"], row["debit_total"], row["credit_total"], row["net_balance"]]
+                    [_csv_safe(row["code"]), _csv_safe(row["name"]), row["account_type"], row["debit_total"], row["credit_total"], row["net_balance"]]
                 )
             return response
         return Response(data)
@@ -65,7 +75,7 @@ class DashboardSummaryView(APIView):
         balance_sheet = build_balance_sheet(org)
         income_stmt = build_income_statement(org)
         cash_balance = sum(
-            a["net_balance"] for a in balance_sheet["assets"] if a["code"].startswith("10")
+            a["net_balance"] for a in balance_sheet["assets"] if a.get("is_cash_account")
         )
         draft_entries = JournalEntry.objects.filter(
             organization=org, status=EntryStatus.DRAFT

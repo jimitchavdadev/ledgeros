@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
 
@@ -21,34 +21,43 @@ interface StatementLine {
 export default function StatementsPage() {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("trial");
+  const [error, setError] = useState("");
   const [trial, setTrial] = useState<{ rows: StatementLine[]; total_debits: number; total_credits: number; is_balanced: boolean } | null>(null);
   const [pnl, setPnl] = useState<{ revenues: StatementLine[]; expenses: StatementLine[]; total_revenue: number; total_expenses: number; net_income: number } | null>(null);
   const [balance, setBalance] = useState<{ assets: StatementLine[]; liabilities: StatementLine[]; equity: StatementLine[]; total_assets: number; total_liabilities: number; total_equity: number; is_balanced: boolean } | null>(null);
 
   useEffect(() => {
     if (!user) return;
+    setError("");
     Promise.all([
       apiFetch<typeof trial>("/ledger/statements/trial-balance/"),
       apiFetch<typeof pnl>("/ledger/statements/income-statement/"),
       apiFetch<typeof balance>("/ledger/statements/balance-sheet/"),
-    ]).then(([tb, inc, bs]) => {
-      setTrial(tb);
-      setPnl(inc);
-      setBalance(bs);
-    });
+    ])
+      .then(([tb, inc, bs]) => {
+        setTrial(tb);
+        setPnl(inc);
+        setBalance(bs);
+      })
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load statements."));
   }, [user]);
 
   const currency = user?.organization.base_currency || "USD";
 
   const downloadTrialCsv = async () => {
-    const csv = await apiFetch<string>("/ledger/statements/trial-balance/?export=csv");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "trial_balance.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    setError("");
+    try {
+      const csv = await apiFetch<string>("/ledger/statements/trial-balance/?export=csv");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "trial_balance.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "CSV export failed.");
+    }
   };
 
   return (
@@ -66,6 +75,7 @@ export default function StatementsPage() {
       }
     >
       <div className="space-y-4">
+        {error && <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-sm text-rose-800 rounded-lg">{error}</div>}
         <div className="flex gap-2">
           {[
             { id: "trial", label: "Trial Balance" },

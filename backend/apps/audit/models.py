@@ -1,5 +1,6 @@
 import uuid
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -33,3 +34,11 @@ class AuditEvent(models.Model):
             models.Index(fields=["organization", "-created_at"]),
             models.Index(fields=["organization", "action"]),
         ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("AuditEvent records are append-only and cannot be modified.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("AuditEvent records are immutable and cannot be deleted.")

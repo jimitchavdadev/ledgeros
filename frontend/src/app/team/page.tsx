@@ -58,6 +58,12 @@ export default function TeamPage() {
       subtitle="Least-privilege RBAC across Admin, Accountant, Bookkeeper, and Auditor roles."
     >
       <div className="space-y-6">
+        {user?.role !== "ADMIN" ? (
+          <div role="alert" className="p-4 bg-amber-50 border border-amber-200 text-sm text-amber-900 rounded-lg">
+            Access restricted: Organization Admin role is required to manage team members and RBAC roles.
+          </div>
+        ) : (
+        <>
         {error && <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-sm text-rose-800 rounded-lg">{error}</div>}
 
         <form onSubmit={addMember} className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
@@ -115,6 +121,8 @@ export default function TeamPage() {
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
     </AppShell>
   );

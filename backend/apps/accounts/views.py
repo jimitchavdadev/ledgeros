@@ -20,6 +20,7 @@ from apps.ledger.services.coa_seed import seed_standard_coa
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    throttle_scope = "anon_auth"
 
     @transaction.atomic
     def post(self, request):
@@ -48,6 +49,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_scope = "anon_auth"
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)

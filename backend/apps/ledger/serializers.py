@@ -1,6 +1,21 @@
 from decimal import Decimal
 from rest_framework import serializers
-from apps.ledger.models import Account, FiscalPeriod, JournalEntry, JournalLine
+from apps.ledger.models import (
+    Account,
+    AccountType,
+    FiscalPeriod,
+    JournalEntry,
+    JournalLine,
+    NormalBalance,
+)
+
+EXPECTED_NORMAL = {
+    AccountType.ASSET: NormalBalance.DEBIT,
+    AccountType.EXPENSE: NormalBalance.DEBIT,
+    AccountType.LIABILITY: NormalBalance.CREDIT,
+    AccountType.EQUITY: NormalBalance.CREDIT,
+    AccountType.REVENUE: NormalBalance.CREDIT,
+}
 
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -20,14 +35,31 @@ class AccountSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at"]
 
-    def validate_code(self, value: str) -> str:
-        org = self.context["request"].user.organization
-        qs = Account.objects.filter(organization=org, code=value.strip())
+    def validate_parent(self, value):
+        if value is not None:
+            org = self.context["request"].user.organization
+            if value.organization_id != org.id:
+                raise serializers.ValidationError("Parent account must belong to your organization.")
+            if self.instance and value.id == self.instance.id:
+                raise serializers.ValidationError("An account cannot be its own parent.")
+        return value
+
+    def validate(self, attrs):
+        acc_type = attrs.get("account_type", getattr(self.instance, "account_type", None))
+        norm = attrs.get("normal_balance", getattr(self.instance, "normal_balance", None))
+        if acc_type and norm and EXPECTED_NORMAL.get(acc_type) != norm:
+            raise serializers.ValidationError(
+                f"{acc_type} accounts must have normal_balance={EXPECTED_NORMAL[acc_type]}."
+            )
         if self.instance:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise serializers.ValidationError("Account code already exists in this organization.")
-        return value.strip()
+            has_activity = self.instance.journal_lines.exists() or self.instance.bank_transactions.exists()
+            if has_activity:
+                for field in ("account_type", "normal_balance", "is_cash_account"):
+                    if field in attrs and attrs[field] != getattr(self.instance, field):
+                        raise serializers.ValidationError(
+                            f"Cannot change '{field}' after journal lines or bank transactions exist."
+                        )
+        return attrs
 
 
 class FiscalPeriodSerializer(serializers.ModelSerializer):
@@ -46,11 +78,29 @@ class FiscalPeriodSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "status", "closed_by_email", "closed_at"]
 
+    def validate_code(self, value: str) -> str:
+        org = self.context["request"].user.organization
+        qs = Account.objects.filter(organization=org, code=value.strip())
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Account code already exists in this organization.")
+        return value.strip()
+
     def validate(self, attrs):
         start = attrs.get("start_date", getattr(self.instance, "start_date", None))
         end = attrs.get("end_date", getattr(self.instance, "end_date", None))
         if start and end and start > end:
             raise serializers.ValidationError("start_date must precede end_date.")
+        if start and end and "request" in self.context:
+            org = self.context["request"].user.organization
+            qs = FiscalPeriod.objects.filter(
+                organization=org, start_date__lte=end, end_date__gte=start
+            )
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("Fiscal period dates overlap an existing period.")
         return attrs
 
 
